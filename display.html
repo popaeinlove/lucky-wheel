@@ -371,7 +371,7 @@
       return lines.slice(0, 3);
     }
 
-    let ferris = true;
+    let ferris = false;
 
     // ชิงช้าสวรรค์: กระเช้าบนสุดคือคนที่ถูกชี้
     function drawFerris(w, h, cx, cy) {
@@ -531,7 +531,7 @@
       lastTickIdx = -1;
 
       const triggerReverse = Math.random() < 0.25;
-      const triggerSqueeze = false;
+      const triggerSqueeze = Math.random() < 0.25;
       spotlightIndex = triggerSqueeze ? Math.floor(Math.random() * wheelEntries.length) : -1;
 
       const startAngle = currentAngle;
@@ -755,11 +755,6 @@ db.channel('wheel').on('postgres_changes', { event: 'UPDATE', schema: 'public', 
 load();
 setInterval(load, 5000);
 window.addEventListener('resize', () => state && drawWheel());
-const modeBtn = document.createElement('button');
-modeBtn.textContent = '🎡 สลับรูปแบบ';
-modeBtn.className = 'fixed bottom-3 left-3 z-30 px-4 py-2 rounded-full bg-black/70 border border-white/20 text-sm';
-modeBtn.onclick = () => { ferris = !ferris; drawWheel(); };
-document.body.appendChild(modeBtn);
 $('startScreen').onclick = () => { $('startScreen').remove(); playTick(); speakThai('พร้อมแล้ว'); };
 
 </script>
