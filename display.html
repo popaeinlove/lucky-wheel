@@ -690,7 +690,7 @@
 const SUPABASE_URL = "https://mngcaaoudziuywvlkpzh.supabase.co";
 const SUPABASE_KEY = "sb_publishable_VycJRUVSX44Qj35YBN7jmw__QBJir0g";
 // ใส่ ID ของ OA (เช่น "@123abcde") ให้ QR พาไปเพิ่มเพื่อน
-const OA_ID = "" || new URLSearchParams(location.search).get('oa');
+const OA_ID = "@699wcqdq" || new URLSearchParams(location.search).get('oa');
 const JOIN_URL = OA_ID ? "https://line.me/R/ti/p/" + encodeURIComponent(OA_ID) : "https://liff.line.me/2013307714-Fm70ay9J";
 const $ = (id) => document.getElementById(id);
 let modalTimer, state = null, seen = 0, latest = null, version = -1;
