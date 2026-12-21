@@ -371,6 +371,37 @@
       return lines.slice(0, 3);
     }
 
+    let ferris = true;
+
+    // ชิงช้าสวรรค์: กระเช้าบนสุดคือคนที่ถูกชี้
+    function drawFerris(w, h, cx, cy) {
+      const list = wheelEntries.length ? wheelEntries : [{ label: '-' }];
+      const n = list.length, sa = Math.PI * 2 / n, R = Math.min(cx, cy) * 0.78;
+      const at = (i) => currentAngle + i * sa + sa / 2;
+      const hl = isSpinning ? getIndexAtPointer(currentAngle, n) : -1;
+      ctx.strokeStyle = '#C88D22'; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.moveTo(cx - R * 0.55, h); ctx.lineTo(cx, cy); ctx.lineTo(cx + R * 0.55, h); ctx.stroke();
+      ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 2;
+      for (let i = 0; i < n; i++) {
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.cos(at(i)), cy + R * Math.sin(at(i))); ctx.stroke();
+      }
+      const base = Math.min(88, Math.max(48, Math.PI * 2 * R / n * 0.95));
+      const cabin = (i, big) => {
+        const cw = big ? Math.max(150, base * 1.9) : base, ch = cw * 0.55;
+        const x = cx + R * Math.cos(at(i)), y = cy + R * Math.sin(at(i));
+        ctx.fillStyle = big ? '#FFF2BE' : slicePalette[i % slicePalette.length];
+        ctx.strokeStyle = '#FCE38A'; ctx.lineWidth = big ? 4 : 2;
+        ctx.beginPath(); ctx.roundRect(x - cw / 2, y - ch / 2, cw, ch, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = big ? '#281302' : '#fff';
+        ctx.font = `800 ${Math.round(ch * 0.42)}px 'Kanit', sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(list[i].label, x, y, cw - 8);
+      };
+      for (let i = 0; i < n; i++) if (i !== hl) cabin(i, false);
+      if (hl >= 0) cabin(hl, true);
+    }
+
     function drawWheel() {
       const rect = canvas.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
@@ -387,6 +418,7 @@
       const hubClearance = wheelRadius * 0.24; // เว้นระยะห่างจากปุ่มกลางไม่ให้ตัวอักษรชน
 
       ctx.clearRect(0, 0, rect.width, rect.height);
+      if (ferris) return drawFerris(rect.width, rect.height, cx, cy);
 
       const rimGrad = ctx.createLinearGradient(0, 0, rect.width, rect.height);
       rimGrad.addColorStop(0, '#FCE38A');
@@ -460,6 +492,21 @@
         ctx.restore();
       }
 
+      // ช่องที่เข็มชี้ขยายใหญ่ระหว่างหมุน
+      if (isSpinning && list.length > 1) {
+        const i = getIndexAtPointer(currentAngle, list.length);
+        const mid = currentAngle + i * sliceAngle + sliceAngle / 2;
+        const half = Math.min(sliceAngle, Math.max(sliceAngle * 0.9, 0.22));
+        ctx.save();
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, outerRadius + 4, mid - half, mid + half); ctx.closePath();
+        ctx.fillStyle = '#FFF2BE'; ctx.shadowColor = '#FFD23C'; ctx.shadowBlur = 25; ctx.fill();
+        ctx.translate(cx, cy); ctx.rotate(mid);
+        ctx.shadowBlur = 0; ctx.fillStyle = '#281302'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.font = `800 ${Math.round(wheelRadius * 0.14)}px 'Kanit', sans-serif`;
+        ctx.fillText(list[i].label, wheelRadius - 6, 0, wheelRadius - hubClearance - 6);
+        ctx.restore();
+      }
+
       const bulbCount = 24;
       const bulbRadius = outerRadius - rimThickness / 2;
       for (let i = 0; i < bulbCount; i++) {
@@ -484,7 +531,7 @@
       lastTickIdx = -1;
 
       const triggerReverse = Math.random() < 0.25;
-      const triggerSqueeze = Math.random() < 0.25;
+      const triggerSqueeze = false;
       spotlightIndex = triggerSqueeze ? Math.floor(Math.random() * wheelEntries.length) : -1;
 
       const startAngle = currentAngle;
@@ -642,7 +689,9 @@
 
 const SUPABASE_URL = "https://mngcaaoudziuywvlkpzh.supabase.co";
 const SUPABASE_KEY = "sb_publishable_VycJRUVSX44Qj35YBN7jmw__QBJir0g";
-const JOIN_URL = "https://liff.line.me/2013307714-Fm70ay9J";
+// ใส่ ID ของ OA (เช่น "@123abcde") ให้ QR พาไปเพิ่มเพื่อน
+const OA_ID = "" || new URLSearchParams(location.search).get('oa');
+const JOIN_URL = OA_ID ? "https://line.me/R/ti/p/" + encodeURIComponent(OA_ID) : "https://liff.line.me/2013307714-Fm70ay9J";
 const $ = (id) => document.getElementById(id);
 let modalTimer, state = null, seen = 0, latest = null, version = -1;
 
@@ -706,6 +755,11 @@ db.channel('wheel').on('postgres_changes', { event: 'UPDATE', schema: 'public', 
 load();
 setInterval(load, 5000);
 window.addEventListener('resize', () => state && drawWheel());
+const modeBtn = document.createElement('button');
+modeBtn.textContent = '🎡 สลับรูปแบบ';
+modeBtn.className = 'fixed bottom-3 left-3 z-30 px-4 py-2 rounded-full bg-black/70 border border-white/20 text-sm';
+modeBtn.onclick = () => { ferris = !ferris; drawWheel(); };
+document.body.appendChild(modeBtn);
 $('startScreen').onclick = () => { $('startScreen').remove(); playTick(); speakThai('พร้อมแล้ว'); };
 
 </script>
