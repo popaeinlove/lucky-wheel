@@ -1,277 +1,762 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
-
-const db = createClient(Deno.env.get("SUPABASE_URL")!, JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-const CHANNEL_ID = (Deno.env.get("LINE_CHANNEL_ID") ?? "").trim();
-const ADMINS = (Deno.env.get("ADMIN_LINE_IDS") ?? "").split(",").map((s) => s.trim());
-const TOKEN = (Deno.env.get("LINE_ACCESS_TOKEN") ?? "").trim();
-const SECRET = (Deno.env.get("LINE_CHANNEL_SECRET") ?? "").trim();
-const SPIN_MS = 6000; // รอให้วงล้อบนจอหมุนจบ
-
-type Person = { id: string; line: string; name: string; photo: string; partner: string | null };
-type State = {
-  phase: "REG" | "PLAYING" | "DONE";
-  people: Person[];
-  gets: { to: string; from: string }[]; // to ได้ของขวัญของ from
-  current: string | null;
-  spin: { no: number; by: string | null; result: string; choices: string[]; at: number } | null;
-};
-
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info",
-};
-const reply = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
-const fail = (msg: string): never => { throw new Error(msg); };
-
-// ตรวจว่าคนที่กดคือเจ้าของบัญชี LINE จริง
-async function lineUser(idToken: string) {
-  const r = await fetch("https://api.line.me/oauth2/v2.1/verify", {
-    method: "POST",
-    body: new URLSearchParams({ id_token: idToken ?? "", client_id: CHANNEL_ID }),
-  });
-  if (!r.ok) fail("กรุณาเข้าสู่ระบบ LINE ใหม่");
-  return await r.json() as { sub: string; name?: string; picture?: string };
-}
-
-const canTake = (s: State, to: string, from: string) =>
-  to !== from && s.people.find((p) => p.id === to)?.partner !== from;
-
-// ตรวจว่าคนที่เหลือยังจับคู่ได้ครบทุกคน
-function canFinish(s: State, tos: string[], froms: string[]) {
-  const owner = new Map<string, string>();
-  const place = (to: string, seen: Set<string>): boolean => froms.some((f) => {
-    if (seen.has(f) || !canTake(s, to, f)) return false;
-    seen.add(f);
-    if (!owner.has(f) || place(owner.get(f)!, seen)) { owner.set(f, to); return true; }
-    return false;
-  });
-  return tos.every((t) => place(t, new Set()));
-}
-
-const openTos = (s: State) => s.people.map((p) => p.id).filter((id) => !s.gets.some((g) => g.to === id));
-const openFroms = (s: State) => s.people.map((p) => p.id).filter((id) => !s.gets.some((g) => g.from === id));
-
-function choicesFor(s: State, to: string) {
-  const tos = openTos(s).filter((t) => t !== to);
-  const froms = openFroms(s);
-  return froms.filter((f) => canTake(s, to, f) && canFinish(s, tos, froms.filter((x) => x !== f)));
-}
-
-const pick = (list: string[]) => list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
-
-function apply(s: State, action: string, body: any, me: { sub: string; name?: string; picture?: string }) {
-  const admin = ADMINS.includes(me.sub);
-  const mine = s.people.find((p) => p.line === me.sub);
-  const needAdmin = () => { if (!admin) fail("เฉพาะ admin เท่านั้น"); };
-  const needReg = () => { if (s.phase !== "REG") fail("กิจกรรมเริ่มแล้ว"); };
-  const busy = () => { if (s.spin && Date.now() - s.spin.at < SPIN_MS) fail("รอวงล้อหมุนจบก่อน"); };
-
-  if (action === "register") {
-    needReg();
-    const name = String(body.name || me.name || "").trim().slice(0, 30);
-    if (!name) fail("กรุณาใส่ชื่อ");
-    if (mine) mine.name = name;
-    else s.people.push({ id: crypto.randomUUID(), line: me.sub, name, photo: me.picture ?? "", partner: null });
-  } else if (action === "photo") {
-    needReg();
-    if (!mine) fail("กรุณากดลงทะเบียนก่อน แล้วส่งรูปอีกครั้ง");
-    if (!String(body.photo).startsWith(Deno.env.get("SUPABASE_URL")!)) fail("รูปไม่ถูกต้อง");
-    mine!.photo = body.photo;
-  } else if (action === "pair") { // ส่ง b เป็น null เพื่อยกเลิกคู่ของ a
-    needAdmin(); needReg();
-    const a = s.people.find((p) => p.id === body.a) ?? fail("ไม่พบรายชื่อ");
-    const b = s.people.find((p) => p.id === body.b);
-    if (a === b) fail("เลือกคนละคน");
-    for (const p of s.people) if ([a.id, b?.id].includes(p.partner ?? "")) p.partner = null;
-    a.partner = b?.id ?? null;
-    if (b) b.partner = a.id;
-  } else if (action === "remove") {
-    needAdmin(); needReg();
-    s.people = s.people.filter((p) => p.id !== body.id);
-    for (const p of s.people) if (p.partner === body.id) p.partner = null;
-  } else if (action === "start") {
-    needAdmin(); needReg();
-    const ids = s.people.map((p) => p.id);
-    if (ids.length < 2 || !canFinish(s, ids, ids)) fail("จำนวนคนหรือการจับคู่ทำให้จับไม่ครบ");
-    s.phase = "PLAYING";
-    s.current = pick(ids);
-    s.spin = { no: (s.spin?.no ?? 0) + 1, by: null, result: s.current, choices: ids, at: Date.now() };
-  } else if (action === "spin") { // admin กดแทนได้
-    if (s.phase !== "PLAYING" || !s.current) fail("ยังไม่อยู่ในช่วงจับฉลาก");
-    if (mine?.id !== s.current && !admin) fail("ยังไม่ถึงคิวของคุณ");
-    busy();
-    const to = s.current!;
-    const choices = choicesFor(s, to);
-    const from = pick(choices);
-    s.gets.push({ to, from });
-    s.spin = { no: s.spin!.no + 1, by: to, result: from, choices, at: Date.now() };
-    const tos = openTos(s);
-    // คนถัดไปคือคนที่เพิ่งถูกจับได้ ถ้าเคยจับแล้วให้ข้ามไปคนที่ยังไม่ได้จับ
-    s.current = tos.includes(from) ? from : tos[0] ?? null;
-    if (!s.current) s.phase = "DONE";
-  } else if (action === "reset") { // เก็บรายชื่อไว้ เริ่มจับใหม่
-    needAdmin();
-    Object.assign(s, { phase: "REG", gets: [], current: null, spin: null });
-  } else if (action !== "me") fail("ไม่รู้จักคำสั่ง");
-}
-
-const publicView = (s: State) => ({ ...s, people: s.people.map(({ line: _, ...p }) => p) });
-
-// บันทึกคำสั่งลงฐานข้อมูล (ลองใหม่เมื่อมีคนกดพร้อมกัน)
-async function run(action: string, body: any, me: { sub: string; name?: string; picture?: string }) {
-  for (let i = 0; i < 20; i++) {
-    const { data: row, error } = await db.from("game").select().eq("id", 1).single();
-    if (error) fail(error.message);
-    const s = row.data as State;
-    apply(s, action, body, me);
-    if (action === "me") return s;
-    const version = row.version + 1;
-    const saved = await db.from("game").update({ data: s, version }).eq("id", 1).eq("version", row.version).select();
-    if (saved.error) fail(saved.error.message);
-    if (saved.data?.length) {
-      const shown = await db.from("public_state").update({ data: publicView(s), version }).eq("id", 1).lt("version", version);
-      if (shown.error) fail(shown.error.message);
-      return s;
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>วงล้อหรรษา — จับฉลากแลกของขวัญ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --gold-light: #fff0b8;
+      --gold-mid: #e0ac3e;
+      --gold-dark: #8a5a10;
     }
-    await new Promise((r) => setTimeout(r, Math.random() * 300));
-  }
-  return fail("มีคนใช้งานพร้อมกันมาก กรุณากดอีกครั้ง");
-}
 
-const wait = () => new Promise((r) => setTimeout(r, SPIN_MS));
-const later = (job: Promise<unknown>) => // @ts-ignore: มีใน Supabase Edge Functions
-  EdgeRuntime.waitUntil(job.catch((e) => console.error(e)));
+    * {
+      box-sizing: border-box;
+      font-family: 'Kanit', sans-serif;
+    }
 
-async function lineApi(path: string, body?: unknown) {
-  const r = await fetch("https://api.line.me/v2/bot/" + path, {
-    method: body ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!r.ok) console.error("push/reply", path, r.status, await r.text());
-  return r.ok ? await r.json() : null;
-}
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 28% 40%, #76111c 0%, #3b070d 48%, #180205 100%);
+      color: #ffffff;
+      overflow-x: hidden;
+    }
 
-const text = (t: string) => ({ type: "text", text: t.slice(0, 4900) });
-const card = (msg: string, buttons: [string, string][]) => ({
-  type: "template", altText: msg,
-  template: { type: "buttons", text: msg.slice(0, 160),
-    actions: buttons.map(([label, data]) => ({ type: "postback", label, data, displayText: label })) },
-});
-const nameOf = (s: State, id: string | null) => s.people.find((p) => p.id === id)?.name ?? "-";
-const summary = (s: State) =>
-  `🎁 ผลจับฉลาก ${s.gets.length}/${s.people.length}\n` +
-  s.gets.map((g, i) => `${i + 1}. ${nameOf(s, g.to)} ได้ของ ${nameOf(s, g.from)}`).join("\n") +
-  (s.current ? `\n\nคิวต่อไป: ${nameOf(s, s.current)}` : "\n\nครบทุกคนแล้ว 🎉");
+    /* แสงสปอตไลต์เวที */
+    .stage-beams {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .beam {
+      position: absolute;
+      top: -25%;
+      width: 24vw;
+      height: 150vh;
+      background: linear-gradient(180deg, rgba(255, 224, 145, 0.09) 0%, rgba(255, 190, 100, 0.02) 65%, transparent 100%);
+      filter: blur(3px);
+    }
+    .beam-1 { left: 8%; transform: rotate(18deg); }
+    .beam-2 { left: 40%; transform: rotate(-11deg); opacity: 0.75; }
+    .beam-3 { right: 12%; transform: rotate(22deg); opacity: 0.65; }
 
-// ส่งการ์ดให้คนถึงคิว และสรุปให้ทุกคนทุก 5 รอบกับตอนจบ
-async function notify(s: State, action: string) {
-  if (!TOKEN || (action !== "start" && action !== "spin")) return;
-  await wait();
-  const real = (p?: Person) => p && !p.line.startsWith("test-");
-  const n = s.gets.length;
-  if (action === "spin" && (s.phase === "DONE" || n % 5 === 0)) {
-    const to = s.people.filter(real).map((p) => p.line);
-    if (to.length) await lineApi("message/multicast", { to, messages: [text(summary(s))] });
-  }
-  const p = s.people.find((x) => x.id === s.current);
-  if (real(p)) {
-    await lineApi("message/push", { to: p!.line, messages: [card(`${p!.name} ถึงคิวคุณแล้ว!`, [["🎡 หมุนวงล้อ", "spin"]])] });
-  }
-}
+    .glass-panel {
+      background: rgba(8, 10, 26, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 22px 55px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(12px);
+    }
 
-// ข้อความตอบกลับในแชต (ไม่นับโควตา)
-async function onEvent(ev: any) {
-  const uid = ev.source?.userId;
-  const cmd = ev.type === "follow" ? "ลงทะเบียน" : ev.postback?.data ?? ev.message?.text?.trim(); // เพิ่มเพื่อน = ลงทะเบียน
-  if (!uid || !ev.replyToken) return;
-  const send = (...messages: unknown[]) => lineApi("message/reply", { replyToken: ev.replyToken, messages });
-  const admin = ADMINS.includes(uid);
-  try {
-    if (ev.message?.type === "image") { // ส่งรูป = เปลี่ยนรูปตัวเอง
-      const now = await run("me", {}, { sub: uid });
-      const mine = now.people.find((p) => p.line === uid);
-      if (!mine) return await send(text("กรุณากดลงทะเบียนก่อน แล้วส่งรูปอีกครั้ง"));
-      if (now.phase !== "REG") return;
-      const r = await fetch(`https://api-data.line.me/v2/bot/message/${ev.message.id}/content`,
-        { headers: { Authorization: `Bearer ${TOKEN}` } });
-      if (!r.ok) fail("ดึงรูปไม่ได้ กรุณาส่งใหม่");
-      const file = `${mine.id}-${Date.now()}.jpg`;
-      const up = await db.storage.from("photos").upload(file, await r.arrayBuffer(),
-        { contentType: r.headers.get("content-type") ?? "image/jpeg" });
-      if (up.error) fail("บันทึกรูปไม่ได้: " + up.error.message);
-      await run("photo", { photo: db.storage.from("photos").getPublicUrl(file).data.publicUrl }, { sub: uid });
-      await send(text("📸 เปลี่ยนรูปแล้ว"));
-    } else if (cmd?.startsWith("ชื่อ ")) { // ตั้งชื่อเล่น
-      const name = cmd.slice(5).trim().slice(0, 30);
-      if (!name) return await send(text("พิมพ์ ชื่อ ตามด้วยชื่อเล่น เช่น ชื่อ เอ"));
-      const prof = await lineApi("profile/" + uid);
-      await run("register", { name }, { sub: uid, picture: prof?.pictureUrl });
-      await send(text(`✅ ใช้ชื่อ "${name}" แล้ว\nส่งรูปเข้าแชตนี้ได้ ถ้าต้องการเปลี่ยนรูป`));
-    } else if (cmd === "ลงทะเบียน") {
-      const prof = await lineApi("profile/" + uid);
-      const s = await run("register", {}, { sub: uid, name: prof?.displayName, picture: prof?.pictureUrl });
-      await send(text(`✅ ลงทะเบียนแล้ว (ทั้งหมด ${s.people.length} คน)\n\nตั้งชื่อเล่น: พิมพ์ ชื่อ ตามด้วยชื่อ เช่น ชื่อ เอ\nเปลี่ยนรูป: ส่งรูปเข้าแชตนี้\n\nรอรับปุ่มหมุนเมื่อถึงคิว`));
-    } else if (cmd === "ดูผล") {
-      const s = await run("me", {}, { sub: uid });
-      const mine = s.people.find((p) => p.line === uid);
-      if (s.phase === "REG") return await send(text(`ลงทะเบียนแล้ว ${s.people.length} คน\n` + s.people.map((p) => p.name).join(", ")));
-      const msgs: unknown[] = [text(summary(s))];
-      if (mine && mine.id === s.current) msgs.push(card("ถึงคิวคุณแล้ว!", [["🎡 หมุนวงล้อ", "spin"]]));
-      await send(...msgs);
-    } else if (cmd === "เมนู" && admin) {
-      await send(card("เมนู admin", [["▶ เริ่มกิจกรรม", "start"], ["หมุนแทนคนถึงคิว", "force"], ["เริ่มรอบใหม่", "askreset"]]));
-    } else if (cmd === "askreset" && admin) {
-      await send(card("ล้างผลทั้งหมดแล้วเริ่มใหม่?", [["ยืนยันล้างผล", "reset"]]));
-    } else if (ev.postback && ["spin", "force", "start", "reset"].includes(cmd)) {
-      if (cmd === "spin") { // ปุ่มเก่าต้องไม่หมุนแทนคนอื่น
-        const now = await run("me", {}, { sub: uid });
-        if (now.people.find((p) => p.line === uid)?.id !== now.current) return await send(text("ยังไม่ถึงคิวของคุณ"));
+    .gold-btn {
+      background: linear-gradient(180deg, #fce596 0%, #dca93b 100%);
+      color: #281302;
+      box-shadow: 0 6px 20px rgba(245, 197, 66, 0.32);
+      transition: transform 0.16s ease, filter 0.16s ease;
+    }
+    .gold-btn:hover:not(:disabled) {
+      filter: brightness(1.06);
+      transform: translateY(-1px) scale(1.02);
+    }
+    .gold-btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+    .gold-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .center-hub {
+      background: linear-gradient(135deg, #fff6cb 0%, #f1c04d 45%, #a56e16 100%);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), inset 0 2px 5px rgba(255, 255, 255, 0.85);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .center-hub:hover:not(:disabled) {
+      transform: translate(-50%, -50%) scale(1.07);
+      box-shadow: 0 10px 32px rgba(245, 197, 66, 0.55);
+    }
+    .center-hub:active:not(:disabled) {
+      transform: translate(-50%, -50%) scale(0.95);
+    }
+
+    .pointer-wrap {
+      transform-origin: 50% 8%;
+      transition: transform 0.07s ease-out;
+    }
+    .pointer-flick {
+      transform: translateX(-50%) rotate(-20deg) !important;
+    }
+
+    /* การ์ดประกาศผลลายผ้าม่านสีแดง */
+    .winner-card {
+      background: repeating-linear-gradient(
+        90deg,
+        #4a0b15 0px,
+        #4a0b15 38px,
+        #63111f 38px,
+        #63111f 76px
+      );
+      border: 3px solid #f5c542;
+      box-shadow:
+        0 0 0 1px rgba(255, 236, 166, 0.35),
+        0 25px 80px rgba(0, 0, 0, 0.88),
+        0 0 45px rgba(245, 197, 66, 0.25);
+      animation: popIn 0.35s cubic-bezier(0.18, 0.89, 0.32, 1.25) forwards;
+    }
+    .winner-card-inner {
+      border: 2px dotted rgba(250, 226, 148, 0.7);
+      border-radius: 18px;
+    }
+    .winner-box {
+      background: linear-gradient(180deg, #161429 0%, #0d0b1a 100%);
+      border: 2px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 6px 22px rgba(0, 0, 0, 0.7);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.76); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.03); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: rgba(224, 172, 62, 0.45); border-radius: 999px; }
+  </style>
+</head>
+<body class="flex flex-col">
+  <div class="stage-beams">
+    <div class="beam beam-1"></div>
+    <div class="beam beam-2"></div>
+    <div class="beam beam-3"></div>
+  </div>
+
+  <!-- Navbar -->
+  <header class="relative z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2.5 bg-black/50 border border-white/15 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-lg">
+        <span class="w-6 h-6 rounded-full bg-gradient-to-tr from-orange-500 to-yellow-300 flex items-center justify-center">
+          <svg class="w-3.5 h-3.5 text-[#3b080e]" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 2a8 8 0 0 1 7.45 5.1L12 12Zm0 8-7.45 2.9A8 8 0 0 1 12 4Zm0 0 5.66 5.66A8 8 0 0 1 4.55 14.9Z"/>
+          </svg>
+        </span>
+        <span class="font-bold text-sm sm:text-base tracking-wide">วงล้อหรรษา</span>
+      </div>
+      <span id="headerEventBadge" class="hidden sm:inline-flex items-center px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs sm:text-sm font-medium">
+        ปาร์ตี้แลกของขวัญปีใหม่
+      </span>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="voiceToggleBtn" title="เปิด/ปิด เสียงอ่านประกาศชื่อ"
+        class="px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-xs flex items-center gap-1.5 transition cursor-pointer">
+        <span id="voiceStatusIcon">🔊</span>
+        <span id="voiceStatusText" class="hidden md:inline text-amber-200">อ่านชื่อ: เปิด</span>
+      </button>
+      <button id="fullscreenBtn" title="ขยายเต็มจอ"
+        class="w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 flex items-center justify-center transition cursor-pointer">
+        <svg class="w-4 h-4 text-white/90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+        </svg>
+      </button>
+    </div>
+  </header>
+  <!-- ==================== ส่วนที่ 2: จับฉลากแลกของขวัญ ==================== -->
+  <section id="part2Section" class="flex relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-8 pt-2 flex-col lg:flex-row items-center justify-center gap-8 lg:gap-12">
+
+    <!-- ฝั่งซ้าย: วงล้อสุ่ม -->
+    <div class="flex-1 flex flex-col items-center justify-center w-full">
+      <div class="mb-4 px-4 py-2 rounded-full bg-black/55 border border-amber-300/30 backdrop-blur-md text-center shadow-lg">
+        <span id="drawStatusText" class="text-xs sm:text-sm md:text-base font-semibold text-amber-200">
+          น้องมีนา กำลังจับฉลากว่าจะได้ของขวัญของใคร
+        </span>
+      </div>
+
+      <div class="relative w-[320px] h-[320px] sm:w-[440px] sm:h-[440px] md:w-[500px] md:h-[500px] select-none">
+        <!-- เข็มชี้ด้านบน -->
+        <div id="pointer" class="pointer-wrap absolute -top-2 left-1/2 -translate-x-1/2 z-20 drop-shadow-[0_6px_8px_rgba(0,0,0,0.8)]">
+          <svg width="38" height="44" viewBox="0 0 38 44" fill="none">
+            <path d="M19 42L3 6C2 3.5 3.8 1 6.5 1H31.5C34.2 1 36 3.5 35 6L19 42Z" fill="url(#ptrGrad)" stroke="#FFF2C2" stroke-width="2"/>
+            <defs>
+              <linearGradient id="ptrGrad" x1="19" y1="1" x2="19" y2="42" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FCE38A"/>
+                <stop offset="1" stop-color="#C88D22"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+
+        <canvas id="wheelCanvas" class="w-full h-full drop-shadow-[0_24px_45px_rgba(0,0,0,0.7)] cursor-pointer"></canvas>
+
+        <!-- ปุ่มตรงกลาง -->
+        <button id="spinBtn"
+          class="center-hub absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] rounded-full flex items-center justify-center z-10 cursor-pointer">
+          <div class="w-[82%] h-[82%] rounded-full bg-white flex items-center justify-center shadow-inner">
+            <span id="centerBtnLabel" class="font-extrabold text-[13px] sm:text-[16px] tracking-tight bg-gradient-to-r from-[#ff4b1f] to-[#ff9068] bg-clip-text text-transparent">
+              หมุน
+            </span>
+          </div>
+        </button>
+      </div>
+
+      <!-- ปุ่มพิเศษเมื่อเหลือของขวัญชิ้นสุดท้าย -->
+      <button id="finalInstantBtn" class="hidden mt-4 px-7 py-3 rounded-full gold-btn font-extrabold text-sm sm:text-base cursor-pointer">
+        🎁 ประกาศผู้โชคดีคนสุดท้าย
+      </button>
+    </div>
+
+    <!-- ฝั่งขวา: แผงลำดับการแลกของขวัญ -->
+    <aside class="w-full lg:w-[410px] glass-panel rounded-2xl p-5 flex flex-col gap-4 max-h-[640px]">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white">ลำดับการจับฉลาก</h2>
+          <p id="roundProgressText" class="text-xs text-amber-300/85">0 / 0</p>
+        </div>
+        
+      </div>
+
+      <!-- ผู้ที่กำลังจับฉลากอยู่ในตาปัจจุบัน -->
+      <div id="activeDrawerCard" class="p-3.5 rounded-2xl bg-gradient-to-r from-amber-400/15 to-rose-500/10 border border-amber-300/30 flex items-center gap-3">
+        <img id="activeDrawerImg" src="" alt="" class="w-12 h-12 rounded-xl object-cover border border-amber-300/60 bg-black/50" />
+        <div class="min-w-0 flex-1">
+          <div class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">ผู้จับฉลากตอนนี้</div>
+          <div id="activeDrawerName" class="text-base font-bold text-white truncate">-</div>
+          <div id="activeDrawerPartner" class="text-xs text-rose-300/90 truncate"></div>
+        </div>
+      </div>
+
+      <div id="joinBox" class="flex items-center gap-3"><div id="qr" class="bg-white p-2 rounded-xl shrink-0"></div>
+<div class="text-amber-200 font-semibold">สแกนด้วย LINE<br>เพื่อลงทะเบียน</div></div>
+      <!-- รายการผลที่จับได้แล้ว -->
+      <div class="flex-1 overflow-y-auto space-y-2 pr-1">
+        <div id="matchHistoryList" class="space-y-2 text-sm"></div>
+      </div>
+    </aside>
+  </section>
+  <!-- Canvas Confetti -->
+  <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-40"></canvas>
+
+  <!-- Winner Modal -->
+  <div id="winnerModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div class="winner-card rounded-[24px] w-full max-w-2xl p-2.5 sm:p-3">
+      <div class="winner-card-inner p-5 sm:p-7 flex flex-col items-center gap-5">
+        <div id="modalSubtitle" class="text-amber-200 text-sm sm:text-base font-semibold tracking-wide">
+          🎉 ผู้โชคดี
+        </div>
+
+        <div class="winner-box w-full rounded-2xl py-6 sm:py-9 px-5 flex flex-col items-center justify-center gap-3 text-center">
+          <img id="winnerAvatar" src="" alt="Winner" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-amber-300 shadow-lg" />
+          <div id="winnerPrimaryText" class="text-3xl sm:text-5xl md:text-6xl font-extrabold text-white tracking-wide drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
+            น้องมีนา
+          </div>
+          <div id="winnerDetailText" class="text-base sm:text-xl text-amber-200 font-medium"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button id="replaySpeechBtn" type="button"
+            class="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs sm:text-sm font-semibold transition cursor-pointer">
+            🔊 ฟังเสียงอีกครั้ง
+          </button>
+          <button id="nextStepBtn" type="button"
+            class="px-8 py-2.5 rounded-full gold-btn font-bold text-sm sm:text-base cursor-pointer">
+            ถัดไป →
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+<button id="startScreen" class="fixed inset-0 z-[60] bg-black/85 text-2xl font-bold text-amber-200">แตะเพื่อเปิดหน้าจอและเสียง</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+    function makeAvatarDataUrl(label, bgHex, fgHex = '#ffffff') {
+      const initials = (label || '?').trim().slice(0, 2);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+        <rect width="120" height="120" rx="28" fill="${bgHex}"/>
+        <circle cx="60" cy="44" r="20" fill="${fgHex}" fill-opacity="0.22"/>
+        <text x="60" y="74" text-anchor="middle" font-family="Kanit, sans-serif" font-size="38" font-weight="700" fill="${fgHex}">${initials}</text>
+      </svg>`;
+      return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+    }
+    let voiceEnabled = true;
+    let lastSpokenSentence = '';
+    const slicePalette = ['#96141F', '#0E4D44', '#D8B86A'];
+    const canvas = document.getElementById('wheelCanvas');
+    const ctx = canvas.getContext('2d');
+    const pointer = document.getElementById('pointer');
+    const spinBtn = document.getElementById('spinBtn');
+    const finalInstantBtn = document.getElementById('finalInstantBtn');
+
+    let wheelEntries = [];
+    let currentAngle = 0;
+    let isSpinning = false;
+    let squeezeFactor = 0;
+    let spotlightIndex = -1;
+    let lightPhase = 0;
+    let lastTickIdx = -1;
+    let audioCtx = null;
+    function playTick() {
+      if (!voiceEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(640, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(210, audioCtx.currentTime + 0.04);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.045);
+      } catch (e) {}
+    }
+
+    function speakThai(text) {
+      lastSpokenSentence = text;
+      if (!voiceEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'th-TH';
+        utter.rate = 1.02;
+        const voices = window.speechSynthesis.getVoices();
+        const thVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('th'));
+        if (thVoice) utter.voice = thVoice;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
+    }
+    // ฟังก์ชันตัดบรรทัดชื่อให้พอดีกับช่องวงล้อ โดยไม่ตัดทิ้งเป็น ...
+    function wrapNameLines(text, ctxRef, maxWidth) {
+      const clean = String(text).trim();
+      if (!clean) return [''];
+      if (ctxRef.measureText(clean).width <= maxWidth) return [clean];
+
+      const words = clean.split(/\s+/);
+      const lines = [];
+      let current = '';
+
+      for (const w of words) {
+        const test = current ? `${current} ${w}` : w;
+        if (ctxRef.measureText(test).width <= maxWidth) {
+          current = test;
+        } else {
+          if (current) lines.push(current);
+          if (ctxRef.measureText(w).width <= maxWidth) {
+            current = w;
+          } else {
+            // คำยาวต่อเนื่องไม่มีช่องว่าง ให้หั่นทีละตัวอักษร
+            let chunk = '';
+            for (const ch of Array.from(w)) {
+              if (ctxRef.measureText(chunk + ch).width <= maxWidth) {
+                chunk += ch;
+              } else {
+                if (chunk) lines.push(chunk);
+                chunk = ch;
+              }
+            }
+            current = chunk;
+          }
+        }
       }
-      if (cmd === "force" && !admin) return;
-      const action = cmd === "force" ? "spin" : cmd;
-      const s = await run(action, {}, { sub: uid });
-      later(notify(s, action));
-      if (action === "reset") return await send(text("ล้างผลแล้ว รายชื่อยังอยู่"));
-      await wait(); // ให้วงล้อบนจอหยุดก่อนบอกผล
-      const g = s.gets.at(-1);
-      if (action === "start") await send(text(`เริ่มแล้ว! คนแรกคือ ${nameOf(s, s.current)}`));
-      else if (cmd === "spin") await send(text(`🎁 คุณได้ของขวัญของ ${nameOf(s, g!.from)}`));
-      else await send(text(`${nameOf(s, g!.to)} ได้ของขวัญของ ${nameOf(s, g!.from)}`));
+      if (current) lines.push(current);
+      return lines.slice(0, 3);
     }
-  } catch (e) {
-    await send(text((e as Error).message));
-  }
-}
 
-async function validSignature(raw: string, signature: string) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", enc.encode(SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(raw)));
-  return btoa(String.fromCharCode(...mac)) === signature;
-}
+    let ferris = false;
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  try {
-    const raw = await req.text();
-    const signature = req.headers.get("x-line-signature");
-    if (signature) { // ข้อความจากแชต LINE (Webhook)
-      if (!await validSignature(raw, signature)) return reply({ error: "bad signature" }, 401);
-      for (const ev of JSON.parse(raw).events) later(onEvent(ev));
-      return reply({ ok: true });
+    // ชิงช้าสวรรค์: กระเช้าบนสุดคือคนที่ถูกชี้
+    function drawFerris(w, h, cx, cy) {
+      const list = wheelEntries.length ? wheelEntries : [{ label: '-' }];
+      const n = list.length, sa = Math.PI * 2 / n, R = Math.min(cx, cy) * 0.78;
+      const at = (i) => currentAngle + i * sa + sa / 2;
+      const hl = isSpinning ? getIndexAtPointer(currentAngle, n) : -1;
+      ctx.strokeStyle = '#C88D22'; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.moveTo(cx - R * 0.55, h); ctx.lineTo(cx, cy); ctx.lineTo(cx + R * 0.55, h); ctx.stroke();
+      ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 2;
+      for (let i = 0; i < n; i++) {
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.cos(at(i)), cy + R * Math.sin(at(i))); ctx.stroke();
+      }
+      const base = Math.min(88, Math.max(48, Math.PI * 2 * R / n * 0.95));
+      const cabin = (i, big) => {
+        const cw = big ? Math.max(150, base * 1.9) : base, ch = cw * 0.55;
+        const x = cx + R * Math.cos(at(i)), y = cy + R * Math.sin(at(i));
+        ctx.fillStyle = big ? '#FFF2BE' : slicePalette[i % slicePalette.length];
+        ctx.strokeStyle = '#FCE38A'; ctx.lineWidth = big ? 4 : 2;
+        ctx.beginPath(); ctx.roundRect(x - cw / 2, y - ch / 2, cw, ch, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = big ? '#281302' : '#fff';
+        ctx.font = `800 ${Math.round(ch * 0.42)}px 'Kanit', sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(list[i].label, x, y, cw - 8);
+      };
+      for (let i = 0; i < n; i++) if (i !== hl) cabin(i, false);
+      if (hl >= 0) cabin(hl, true);
     }
-    const { action, idToken, ...body } = JSON.parse(raw); // จากหน้า LIFF
-    const me = await lineUser(idToken);
-    const s = await run(action, body, me);
-    later(notify(s, action));
-    return reply({
-      state: publicView(s),
-      myId: s.people.find((p) => p.line === me.sub)?.id ?? null,
-      isAdmin: ADMINS.includes(me.sub),
+
+    function drawWheel() {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const cx = rect.width / 2;
+      const cy = rect.height / 2;
+      const outerRadius = Math.min(cx, cy) - 6;
+      const rimThickness = Math.max(14, outerRadius * 0.065);
+      const wheelRadius = outerRadius - rimThickness;
+      const hubClearance = wheelRadius * 0.24; // เว้นระยะห่างจากปุ่มกลางไม่ให้ตัวอักษรชน
+
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      if (ferris) return drawFerris(rect.width, rect.height, cx, cy);
+
+      const rimGrad = ctx.createLinearGradient(0, 0, rect.width, rect.height);
+      rimGrad.addColorStop(0, '#FCE38A');
+      rimGrad.addColorStop(0.35, '#C88D22');
+      rimGrad.addColorStop(0.65, '#FFF2BE');
+      rimGrad.addColorStop(1, '#8C5E14');
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+      ctx.fillStyle = rimGrad;
+      ctx.fill();
+
+      const list = wheelEntries.length > 0 ? wheelEntries : [{ id: 'empty', label: '-' }];
+      const sliceAngle = (Math.PI * 2) / list.length;
+
+      for (let i = 0; i < list.length; i++) {
+        const start = currentAngle + i * sliceAngle;
+        const end = start + sliceAngle;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, wheelRadius, start, end);
+        ctx.closePath();
+
+        ctx.fillStyle = slicePalette[i % slicePalette.length];
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 240, 190, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(start + sliceAngle / 2);
+
+        const baseFont = Math.max(11, Math.min(20, wheelRadius * 0.095));
+        const isSpotlight = isSpinning && i === spotlightIndex && squeezeFactor > 0.02;
+        let finalFontSize = baseFont;
+        let alphaVal = 1;
+
+        if (isSpinning && list.length > 1 && squeezeFactor > 0.01) {
+          if (isSpotlight) {
+            finalFontSize = baseFont * (1 + squeezeFactor * 0.95);
+            alphaVal = 1;
+          } else {
+            finalFontSize = Math.max(9, baseFont * (1 - squeezeFactor * 0.38));
+            alphaVal = 1 - squeezeFactor * 0.28;
+          }
+        }
+
+        ctx.globalAlpha = Math.max(0.45, alphaVal);
+        ctx.font = `${isSpotlight ? '800' : '700'} ${finalFontSize.toFixed(1)}px 'Kanit', sans-serif`;
+        ctx.fillStyle = isSpotlight ? '#FFF5B8' : '#FFFFFF';
+        ctx.shadowColor = isSpotlight ? 'rgba(255, 210, 60, 0.85)' : 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = isSpotlight ? 10 : 4;
+
+        // ความกว้างสูงสุดในแนวรัศมีของช่อง
+        const maxRadialWidth = Math.max(55, (wheelRadius - 22) - hubClearance);
+        const lines = wrapNameLines(list[i].label, ctx, maxRadialWidth);
+        const lineHeight = finalFontSize * 1.15;
+        const totalBlockHeight = lines.length * lineHeight;
+
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+
+        lines.forEach((line, lineIdx) => {
+          const offsetY = (lineIdx - (lines.length - 1) / 2) * lineHeight;
+          ctx.fillText(line, wheelRadius - 20, offsetY);
+        });
+
+        ctx.restore();
+      }
+
+      // ช่องที่เข็มชี้ขยายใหญ่ระหว่างหมุน
+      if (isSpinning && list.length > 1) {
+        const i = getIndexAtPointer(currentAngle, list.length);
+        const mid = currentAngle + i * sliceAngle + sliceAngle / 2;
+        const half = Math.min(sliceAngle, Math.max(sliceAngle * 0.9, 0.22));
+        ctx.save();
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, outerRadius + 4, mid - half, mid + half); ctx.closePath();
+        ctx.fillStyle = '#FFF2BE'; ctx.shadowColor = '#FFD23C'; ctx.shadowBlur = 25; ctx.fill();
+        ctx.translate(cx, cy); ctx.rotate(mid);
+        ctx.shadowBlur = 0; ctx.fillStyle = '#281302'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.font = `800 ${Math.round(wheelRadius * 0.14)}px 'Kanit', sans-serif`;
+        ctx.fillText(list[i].label, wheelRadius - 6, 0, wheelRadius - hubClearance - 6);
+        ctx.restore();
+      }
+
+      const bulbCount = 24;
+      const bulbRadius = outerRadius - rimThickness / 2;
+      for (let i = 0; i < bulbCount; i++) {
+        const a = (i / bulbCount) * Math.PI * 2;
+        const bx = cx + Math.cos(a) * bulbRadius;
+        const by = cy + Math.sin(a) * bulbRadius;
+        const isLit = isSpinning ? (i + Math.floor(lightPhase)) % 2 === 0 : i % 2 === 0;
+        ctx.beginPath();
+        ctx.arc(bx, by, Math.max(3, rimThickness * 0.22), 0, Math.PI * 2);
+        ctx.fillStyle = isLit ? '#FFFDF0' : '#A67A28';
+        ctx.fill();
+      }
+    }
+
+    function getIndexAtPointer(angle, count) {
+      const sliceAngle = (Math.PI * 2) / count;
+      const normalized = ((-Math.PI / 2 - angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      return Math.floor(normalized / sliceAngle) % count;
+    }
+    function spinWheel(chosenSlice, done) {
+            isSpinning = true;
+      lastTickIdx = -1;
+
+      const triggerReverse = Math.random() < 0.25;
+      const triggerSqueeze = Math.random() < 0.25;
+      spotlightIndex = triggerSqueeze ? Math.floor(Math.random() * wheelEntries.length) : -1;
+
+      const startAngle = currentAngle;
+      const forwardSpins = (Math.PI * 2) * (6 + Math.floor(Math.random() * 3));
+      const sliceAngle = (Math.PI * 2) / wheelEntries.length;
+      const targetCenterInWheel = chosenSlice * sliceAngle + sliceAngle / 2;
+      const desiredPointerMod = (((-Math.PI / 2 - targetCenterInWheel) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const currentMod = ((startAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const diffMod = ((desiredPointerMod - currentMod) + Math.PI * 2) % (Math.PI * 2);
+
+      const reverseAmount = triggerReverse ? (Math.PI * 2) * 0.22 : 0;
+      const peakAngle = startAngle + forwardSpins + diffMod + reverseAmount;
+      const finalAngle = peakAngle - reverseAmount;
+
+      const totalDuration = 5200;
+      const startTime = performance.now();
+
+      function animate(now) {
+        const t = Math.min((now - startTime) / totalDuration, 1);
+        lightPhase += 0.25;
+
+        if (triggerSqueeze) {
+          if (t < 0.78) {
+            spotlightIndex = Math.floor(t * 22) % wheelEntries.length;
+            squeezeFactor = Math.sin(Math.min(t / 0.65, 1) * Math.PI) * 0.62;
+          } else {
+            squeezeFactor = Math.max(0, (1 - (t - 0.78) / 0.22) * 0.28);
+          }
+        } else {
+          squeezeFactor = 0;
+          spotlightIndex = -1;
+        }
+
+        if (triggerReverse) {
+          if (t < 0.8) {
+            const p = t / 0.8;
+            const eased = 1 - Math.pow(1 - p, 3.2);
+            currentAngle = startAngle + (peakAngle - startAngle) * eased;
+          } else {
+            const r = (t - 0.8) / 0.2;
+            const easedRev = 1 - Math.pow(1 - r, 2.4);
+            currentAngle = peakAngle + (finalAngle - peakAngle) * easedRev;
+          }
+        } else {
+          const eased = 1 - Math.pow(1 - t, 3.6);
+          currentAngle = startAngle + (finalAngle - startAngle) * eased;
+        }
+
+        const idxNow = getIndexAtPointer(currentAngle, wheelEntries.length);
+        if (idxNow !== lastTickIdx) {
+          lastTickIdx = idxNow;
+          pointer.classList.add('pointer-flick');
+          setTimeout(() => pointer.classList.remove('pointer-flick'), 55);
+          playTick();
+        }
+
+        drawWheel();
+
+        if (t < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          currentAngle = finalAngle;
+          squeezeFactor = 0;
+          spotlightIndex = -1;
+          isSpinning = false;
+          drawWheel();
+
+          done();
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+    function openWinnerModal({ subtitle, avatar, primary, detail, speech, nextLabel }) {
+      document.getElementById('modalSubtitle').textContent = subtitle;
+      document.getElementById('winnerAvatar').src = avatar;
+      document.getElementById('winnerPrimaryText').textContent = primary;
+      document.getElementById('winnerDetailText').textContent = detail;
+      document.getElementById('nextStepBtn').textContent = nextLabel;
+      clearTimeout(modalTimer); modalTimer = setTimeout(closeModal, 8000);
+
+      const modal = document.getElementById('winnerModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      speakThai(speech);
+      launchConfetti();
+    }
+
+    document.getElementById('replaySpeechBtn').addEventListener('click', () => {
+      if (lastSpokenSentence) speakThai(lastSpokenSentence);
     });
-  } catch (e) {
-    return reply({ error: (e as Error).message }, 400);
-  }
-});
+
+    function closeModal() {
+      const m = document.getElementById('winnerModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    document.getElementById('nextStepBtn').addEventListener('click', closeModal);
+
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const cCtx = confettiCanvas.getContext('2d');
+    let confettiList = [];
+    function launchConfetti() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+      const palette = ['#F5C542', '#96141F', '#0E4D44', '#FFFFFF', '#FFE999'];
+      confettiList = Array.from({ length: 110 }, () => ({
+        x: window.innerWidth / 2 + (Math.random() - 0.5) * 220,
+        y: window.innerHeight / 2,
+        vx: (Math.random() - 0.5) * 16,
+        vy: -Math.random() * 14 - 4,
+        size: Math.random() * 8 + 4,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        rot: Math.random() * 360,
+        vRot: (Math.random() - 0.5) * 14,
+        alpha: 1
+      }));
+      function step() {
+        cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiList.forEach(p => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.35;
+          p.rot += p.vRot;
+          p.alpha -= 0.008;
+          if (p.alpha > 0) {
+            cCtx.save();
+            cCtx.globalAlpha = p.alpha;
+            cCtx.translate(p.x, p.y);
+            cCtx.rotate((p.rot * Math.PI) / 180);
+            cCtx.fillStyle = p.color;
+            cCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+            cCtx.restore();
+          }
+        });
+        confettiList = confettiList.filter(p => p.alpha > 0);
+        if (confettiList.length > 0) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+    document.getElementById('voiceToggleBtn').addEventListener('click', () => {
+      voiceEnabled = !voiceEnabled;
+      document.getElementById('voiceStatusIcon').textContent = voiceEnabled ? '🔊' : '🔇';
+      document.getElementById('voiceStatusText').textContent = voiceEnabled ? 'อ่านชื่อ: เปิด' : 'อ่านชื่อ: ปิด';
+      if (!voiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    });
+
+    document.getElementById('fullscreenBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      else document.exitFullscreen();
+    });
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+const SUPABASE_URL = "https://mngcaaoudziuywvlkpzh.supabase.co";
+const SUPABASE_KEY = "sb_publishable_VycJRUVSX44Qj35YBN7jmw__QBJir0g";
+// ใส่ ID ของ OA (เช่น "@123abcde") ให้ QR พาไปเพิ่มเพื่อน
+const OA_ID = "" || new URLSearchParams(location.search).get('oa');
+const JOIN_URL = OA_ID ? "https://line.me/R/ti/p/" + encodeURIComponent(OA_ID) : "https://liff.line.me/2013307714-Fm70ay9J";
+const $ = (id) => document.getElementById(id);
+let modalTimer, state = null, seen = 0, latest = null, version = -1;
+
+new QRCode($('qr'), { text: JOIN_URL, width: 120, height: 120 });
+
+const person = (id) => state.people.find(p => p.id === id) || { name: '-' };
+const photo = (p) => p.photo || makeAvatarDataUrl(escapeHtml(p.name), '#96141F');
+const entries = (ids) => ids.map(id => ({ id, label: person(id).name }));
+
+function render() {
+  const s = state, reg = s.phase === 'REG', cur = s.current && person(s.current);
+  const given = s.gets.map(g => g.from);
+  wheelEntries = entries(s.people.map(p => p.id).filter(id => !given.includes(id)));
+  drawWheel();
+  $('centerBtnLabel').textContent = reg ? 'รอเริ่ม' : s.phase === 'DONE' ? 'ครบ' : 'รอหมุน';
+  $('drawStatusText').textContent = reg ? `เปิดรับลงทะเบียน (${s.people.length} คน)`
+    : cur ? `ถึงคิว ${cur.name} กดหมุนใน LINE` : 'ครบทุกคนแล้ว 🎉';
+  $('joinBox').style.display = reg ? '' : 'none';
+  $('activeDrawerImg').src = cur ? photo(cur) : makeAvatarDataUrl('🎁', '#0E4D44');
+  $('activeDrawerName').textContent = cur ? cur.name : '-';
+  $('roundProgressText').textContent = `${s.gets.length} / ${s.people.length}`;
+  const rows = reg ? s.people.map(p => escapeHtml(p.name))
+    : s.gets.map(g => `${escapeHtml(person(g.to).name)} → <b class="text-amber-200">${escapeHtml(person(g.from).name)}</b>`);
+  $('matchHistoryList').innerHTML = rows.map((t, i) =>
+    `<div class="p-2 rounded-xl bg-white/[0.05] border border-white/10">${i + 1}. ${t}</div>`).join('');
+}
+
+function next() {
+  if (isSpinning || !latest) return;
+  state = latest;
+  const spin = state.spin, no = spin ? spin.no : 0;
+  const fresh = version >= 0 && no > seen;
+  seen = no; version = state.version;
+  latest = null;
+  if (!fresh) return render();
+  const shown = state;
+  closeModal();
+  wheelEntries = entries(spin.choices);
+  $('drawStatusText').textContent = spin.by ? `${person(spin.by).name} กำลังหมุนวงล้อ...` : 'กำลังสุ่มคนแรก...';
+  $('centerBtnLabel').textContent = 'ลุ้น';
+  spinWheel(spin.choices.indexOf(spin.result), () => {
+    state = shown;
+    const got = person(spin.result);
+    const text = spin.by ? `${person(spin.by).name} ได้ของขวัญของ ${got.name}` : got.name;
+    openWinnerModal({ subtitle: spin.by ? 'ผลจับฉลาก' : 'คนที่ 1', avatar: photo(got), primary: text,
+      detail: '', speech: spin.by ? text : `คนที่หนึ่งคือ ${got.name}`, nextLabel: 'ปิด' });
+    render();
+    next();
+  });
+}
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+function receive(row) {
+  if (!row || row.version <= (latest ? latest.version : version)) return;
+  latest = { ...row.data, version: row.version };
+  next();
+}
+const load = async () => receive((await db.from('public_state').select().eq('id', 1).single()).data);
+db.channel('wheel').on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'public_state' },
+  (m) => receive(m.new)).subscribe();
+load();
+setInterval(load, 5000);
+window.addEventListener('resize', () => state && drawWheel());
+$('startScreen').onclick = () => { $('startScreen').remove(); playTick(); speakThai('พร้อมแล้ว'); };
+
+</script>
+</body>
+</html>
