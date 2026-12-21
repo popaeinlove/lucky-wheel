@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>วงล้อหรรษา</title>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+  body{margin:0;padding:16px;min-height:100vh;box-sizing:border-box;background:#3b070d;color:#fff;font-family:sans-serif;text-align:center}
+  .box{background:#0d0b1a;border-radius:16px;padding:16px;margin:12px auto;max-width:420px}
+  input,select,button{font:inherit;border-radius:10px;border:0;padding:12px;margin:4px 0;width:100%;box-sizing:border-box}
+  button{background:#e8bc50;color:#281302;font-weight:bold}
+  button:disabled{opacity:.5}
+  #spin{font-size:28px;padding:28px}
+  .row{display:flex;justify-content:space-between;align-items:center;margin:6px 0;text-align:left}
+  .row button{width:auto;padding:4px 12px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h2>🎡 วงล้อหรรษา</h2>
+<div class="box" id="status">กำลังโหลด...</div>
+
+<div class="box" id="regBox" hidden>
+  <input id="name" maxlength="30" placeholder="ชื่อเล่นของคุณ">
+  <button id="regBtn">ลงทะเบียน</button>
+</div>
+
+<button id="spin" class="box" hidden>หมุนวงล้อ</button>
+
+<div class="box" id="adminBox" hidden>
+  <b>เมนู admin</b>
+  <div id="setup">
+    <select id="a"></select><select id="b"></select>
+    <button id="pairBtn">บันทึกคู่ที่ห้ามจับกัน</button>
+    <div id="people"></div>
+    <button id="startBtn">▶ เริ่มกิจกรรม</button>
+  </div>
+  <button id="forceBtn">หมุนแทนคนถึงคิว</button>
+  <button id="resetBtn">เริ่มรอบใหม่</button>
+</div>
+
+<script>
+// ===== แก้ 3 ค่านี้ =====
+const LIFF_ID = "ใส่ LIFF ID";
+const SUPABASE_URL = "https://xxxx.supabase.co";
+const SUPABASE_KEY = "ใส่ publishable key"; // ห้ามใส่ secret key
+// ========================
+
+const $ = (id) => document.getElementById(id);
+let state, myId = null, isAdmin = false, busy = false, seenSpin = null;
+
+async function api(action, extra = {}) {
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/wheel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+    body: JSON.stringify({ action, idToken: liff.getIDToken(), ...extra }),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || d.message || "เกิดข้อผิดพลาด");
+  return d;
+}
+
+async function act(action, extra) {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll("button").forEach((b) => b.disabled = true);
+  try {
+    const d = await api(action, extra);
+    myId = d.myId; isAdmin = d.isAdmin;
+    receive(d.state);
+  } catch (e) {
+    alert(e.message);
+    if (e.message.includes("เข้าสู่ระบบ")) { liff.logout(); location.reload(); }
+  } finally {
+    busy = false;
+    document.querySelectorAll("button").forEach((b) => b.disabled = false);
+  }
+}
+
+// รอวงล้อบนจอหมุนจบก่อนเผยผล
+function receive(s) {
+  const no = s.spin?.no ?? 0;
+  if (seenSpin !== null && no > seenSpin) {
+    seenSpin = no;
+    state = s;
+    $("status").textContent = "🎡 วงล้อกำลังหมุน ดูที่หน้าจอ...";
+    $("spin").hidden = true;
+    setTimeout(render, 6000);
+    return;
+  }
+  const spinning = no === seenSpin && s.spin && Date.now() - s.spin.at < 6000;
+  seenSpin = no;
+  state = s;
+  if (!spinning) render();
+}
+
+function options(select, first) {
+  const old = select.value;
+  select.replaceChildren(new Option(first, ""), ...state.people.map((p) => new Option(p.name, p.id)));
+  select.value = old;
+}
+
+function render() {
+  const s = state, find = (id) => s.people.find((p) => p.id === id);
+  const me = find(myId), mine = s.gets.find((g) => g.to === myId);
+  const reg = s.phase === "REG";
+
+  let text;
+  if (reg) text = me ? `ลงทะเบียนแล้ว: ${me.name} (ทั้งหมด ${s.people.length} คน)` : "ลงทะเบียนเข้าร่วมกิจกรรม";
+  else if (!me) text = "กิจกรรมเริ่มแล้ว";
+  else if (mine) text = `🎁 คุณได้ของขวัญของ ${find(mine.from).name}`;
+  else if (s.current === myId) text = "ถึงคิวคุณแล้ว! กดหมุนได้เลย";
+  else text = `ตอนนี้ถึงคิว ${find(s.current)?.name ?? "-"}`;
+  if (s.phase === "DONE") text += "\nครบทุกคนแล้ว 🎉";
+  $("status").style.whiteSpace = "pre-line";
+  $("status").textContent = text;
+
+  $("regBox").hidden = !reg;
+  $("regBtn").textContent = me ? "แก้ชื่อ" : "ลงทะเบียน";
+  $("spin").hidden = !(s.phase === "PLAYING" && me && s.current === myId);
+
+  $("adminBox").hidden = !isAdmin;
+  $("setup").hidden = !reg;
+  $("forceBtn").hidden = s.phase !== "PLAYING";
+  options($("a"), "-- เลือกคนที่ 1 --");
+  options($("b"), "-- ไม่มีคู่ --");
+  $("people").replaceChildren(...s.people.map((p) => {
+    const row = document.createElement("div"), label = document.createElement("span"), x = document.createElement("button");
+    row.className = "row";
+    label.textContent = p.name + (p.partner ? ` (คู่: ${find(p.partner)?.name})` : "");
+    x.textContent = "ลบ";
+    x.onclick = () => confirm(`ลบ ${p.name}?`) && act("remove", { id: p.id });
+    row.append(label, x);
+    return row;
+  }));
+}
+
+$("regBtn").onclick = () => act("register", { name: $("name").value });
+$("spin").onclick = () => act("spin");
+$("forceBtn").onclick = () => confirm("หมุนแทนคนถึงคิว?") && act("spin");
+$("pairBtn").onclick = () => $("a").value ? act("pair", { a: $("a").value, b: $("b").value || null }) : alert("เลือกคนที่ 1");
+$("startBtn").onclick = () => confirm("เริ่มกิจกรรม? จะปิดรับลงทะเบียน") && act("start");
+$("resetBtn").onclick = () => confirm("ล้างผลจับฉลากแล้วเริ่มใหม่?") && act("reset");
+
+(async () => {
+  try {
+    await liff.init({ liffId: LIFF_ID });
+    if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
+    $("name").value = liff.getDecodedIDToken()?.name ?? "";
+    await act("me");
+    // อัปเดตสดเมื่อมีคนกด
+    supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+      .channel("wheel")
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "public_state" }, (m) => receive(m.new.data))
+      .subscribe((status) => { if (status === "SUBSCRIBED") act("me"); });
+  } catch (e) {
+    $("status").textContent = "เปิดไม่สำเร็จ: " + e.message;
+  }
+})();
+</script>
+</body>
+</html>
