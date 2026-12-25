@@ -14,12 +14,12 @@
       --gold-mid: #e0ac3e;
       --gold-dark: #8a5a10;
     }
-
+ 
     * {
       box-sizing: border-box;
       font-family: 'Kanit', sans-serif;
     }
-
+ 
     body {
       margin: 0;
       min-height: 100vh;
@@ -27,7 +27,7 @@
       color: #ffffff;
       overflow-x: hidden;
     }
-
+ 
     /* แสงสปอตไลต์เวที */
     .stage-beams {
       position: fixed;
@@ -47,14 +47,14 @@
     .beam-1 { left: 8%; transform: rotate(18deg); }
     .beam-2 { left: 40%; transform: rotate(-11deg); opacity: 0.75; }
     .beam-3 { right: 12%; transform: rotate(22deg); opacity: 0.65; }
-
+ 
     .glass-panel {
       background: rgba(8, 10, 26, 0.88);
       border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 22px 55px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       backdrop-filter: blur(12px);
     }
-
+ 
     .gold-btn {
       background: linear-gradient(180deg, #fce596 0%, #dca93b 100%);
       color: #281302;
@@ -72,7 +72,7 @@
       opacity: 0.45;
       cursor: not-allowed;
     }
-
+ 
     .center-hub {
       background: linear-gradient(135deg, #fff6cb 0%, #f1c04d 45%, #a56e16 100%);
       box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), inset 0 2px 5px rgba(255, 255, 255, 0.85);
@@ -85,7 +85,7 @@
     .center-hub:active:not(:disabled) {
       transform: translate(-50%, -50%) scale(0.95);
     }
-
+ 
     .pointer-wrap {
       transform-origin: 50% 8%;
       transition: transform 0.07s ease-out;
@@ -93,7 +93,7 @@
     .pointer-flick {
       transform: translateX(-50%) rotate(-20deg) !important;
     }
-
+ 
     /* การ์ดประกาศผลลายผ้าม่านสีแดง */
     .winner-card {
       background: repeating-linear-gradient(
@@ -119,24 +119,56 @@
       border: 2px solid rgba(255, 255, 255, 0.14);
       box-shadow: inset 0 6px 22px rgba(0, 0, 0, 0.7);
     }
-
+ 
     @keyframes popIn {
       0% { transform: scale(0.76); opacity: 0; }
       100% { transform: scale(1); opacity: 1; }
     }
-
+ 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.03); border-radius: 999px; }
     ::-webkit-scrollbar-thumb { background: rgba(224, 172, 62, 0.45); border-radius: 999px; }
+ 
+    /* ธีมคริสต์มาสกลางคืน */
+    body { background: linear-gradient(180deg, #05161c 0%, #0b2f38 55%, #14424b 100%) !important; }
+    .stage-beams { display: none; }
+    .xmas-scene { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+    .xmas-scene svg { width: 100%; height: 100%; display: block; }
+    .snow { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+    .sleigh { position: fixed; top: 9vh; left: -20vw; z-index: 6; font-size: 34px; opacity: .9;
+      animation: fly 38s linear infinite; pointer-events: none; }
+    @keyframes fly { 0% { transform: translate(0, 0); } 50% { transform: translate(70vw, -3vh); } 100% { transform: translate(125vw, 2vh); } }
+    .glass-panel { background: rgba(8, 36, 44, 0.8) !important; border: 1px solid rgba(255, 255, 255, 0.16) !important;
+      border-radius: 26px !important; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45) !important; }
+    header { text-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+    .winner-card { background: linear-gradient(160deg, #0f4a48 0%, #0a2f33 100%) !important; border-color: #f5c542 !important; }
   </style>
 </head>
 <body class="flex flex-col">
-  <div class="stage-beams">
+  <div class="xmas-scene"><svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+<defs>
+<symbol id="pine" overflow="visible"><path d="M0-250 L55-150 H25 L80-60 H35 L100 40 H-100 L-35-60 H-80 L-25-150 H-55Z" fill="#0b3a36"/>
+<path d="M0-250 L30-195 L0-205 L-30-195Z M25-150 L55-150 L38-170 L10-160Z M-25-150 L-55-150 L-38-170 L-10-160Z M35-60 L80-60 L60-85 L20-75Z M-35-60 L-80-60 L-60-85 L-20-75Z" fill="#e8f4f8"/>
+<rect x="-10" y="40" width="20" height="28" fill="#3b2a1e"/></symbol>
+<radialGradient id="moonG"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".35" stop-color="#e8f1f4" stop-opacity=".35"/><stop offset="1" stop-color="#e8f1f4" stop-opacity="0"/></radialGradient>
+<linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe3ea"/><stop offset="1" stop-color="#7fa6b4"/></linearGradient>
+</defs>
+<circle cx="663" cy="87" r="1.5" fill="#fff" opacity="0.9"/><circle cx="98" cy="47" r="2" fill="#fff" opacity="0.5"/><circle cx="748" cy="308" r="1" fill="#fff" opacity="0.9"/><circle cx="439" cy="29" r="1" fill="#fff" opacity="0.7"/><circle cx="856" cy="45" r="1" fill="#fff" opacity="0.5"/><circle cx="1128" cy="227" r="1" fill="#fff" opacity="0.9"/><circle cx="253" cy="124" r="2" fill="#fff" opacity="0.9"/><circle cx="1193" cy="41" r="2" fill="#fff" opacity="0.9"/><circle cx="812" cy="35" r="1" fill="#fff" opacity="0.5"/><circle cx="1140" cy="78" r="1.5" fill="#fff" opacity="0.7"/><circle cx="295" cy="286" r="1" fill="#fff" opacity="0.9"/><circle cx="631" cy="296" r="2" fill="#fff" opacity="0.5"/><circle cx="211" cy="307" r="2" fill="#fff" opacity="0.9"/><circle cx="384" cy="200" r="1" fill="#fff" opacity="0.9"/><circle cx="1458" cy="42" r="2" fill="#fff" opacity="0.5"/><circle cx="1267" cy="115" r="1.5" fill="#fff" opacity="0.9"/><circle cx="1088" cy="228" r="1.5" fill="#fff" opacity="0.7"/><circle cx="1199" cy="242" r="1.5" fill="#fff" opacity="0.7"/><circle cx="508" cy="102" r="2" fill="#fff" opacity="0.5"/><circle cx="167" cy="304" r="1.5" fill="#fff" opacity="0.9"/><circle cx="1013" cy="185" r="2" fill="#fff" opacity="0.7"/><circle cx="589" cy="321" r="1" fill="#fff" opacity="0.5"/><circle cx="1048" cy="224" r="1" fill="#fff" opacity="0.7"/><circle cx="311" cy="260" r="1.5" fill="#fff" opacity="0.5"/><circle cx="1368" cy="49" r="2" fill="#fff" opacity="0.9"/><circle cx="642" cy="184" r="2" fill="#fff" opacity="0.7"/><circle cx="1217" cy="264" r="2" fill="#fff" opacity="0.7"/><circle cx="140" cy="57" r="1.5" fill="#fff" opacity="0.7"/><circle cx="1427" cy="43" r="1" fill="#fff" opacity="0.9"/><circle cx="1436" cy="168" r="2" fill="#fff" opacity="0.9"/><circle cx="1395" cy="238" r="1.5" fill="#fff" opacity="0.9"/><circle cx="790" cy="187" r="1" fill="#fff" opacity="0.7"/><circle cx="727" cy="96" r="2" fill="#fff" opacity="0.5"/><circle cx="1011" cy="40" r="1" fill="#fff" opacity="0.7"/><circle cx="264" cy="136" r="1.5" fill="#fff" opacity="0.7"/><circle cx="1016" cy="51" r="1" fill="#fff" opacity="0.7"/><circle cx="822" cy="291" r="1.5" fill="#fff" opacity="0.5"/><circle cx="881" cy="291" r="1.5" fill="#fff" opacity="0.9"/><circle cx="850" cy="193" r="2" fill="#fff" opacity="0.7"/><circle cx="472" cy="87" r="1" fill="#fff" opacity="0.5"/><circle cx="309" cy="128" r="2" fill="#fff" opacity="0.5"/><circle cx="24" cy="258" r="2" fill="#fff" opacity="0.5"/><circle cx="538" cy="154" r="1" fill="#fff" opacity="0.5"/><circle cx="858" cy="283" r="1.5" fill="#fff" opacity="0.9"/><circle cx="1159" cy="173" r="1" fill="#fff" opacity="0.9"/>
+<circle cx="230" cy="150" r="170" fill="url(#moonG)"/><circle cx="230" cy="150" r="58" fill="#f4f1e4"/>
+<path d="M0 640 L170 430 L260 520 L420 330 L610 560 L760 450 L930 590 L1100 400 L1290 560 L1420 450 L1600 600 V900 H0Z" fill="#2a5560"/>
+<path d="M420 330 L470 390 L440 380 L420 405 L395 378 L372 392Z M1100 400 L1150 455 L1120 448 L1100 470 L1078 446 L1052 458Z M170 430 L205 475 L180 468 L165 485 L148 466 L130 474Z" fill="#e8f4f8"/>
+<path d="M0 720 L200 590 L360 670 L560 560 L780 690 L1000 600 L1220 700 L1420 610 L1600 690 V900 H0Z" fill="#1b414a"/>
+<path d="M0 790 Q400 730 800 770 T1600 760 V900 H0Z" fill="url(#gnd)"/>
+<use href="#pine" transform="translate(30 788) scale(1.5)"/><use href="#pine" transform="translate(150 792) scale(1.1)"/><use href="#pine" transform="translate(270 790) scale(1.3)"/><use href="#pine" transform="translate(380 794) scale(0.8)"/><use href="#pine" transform="translate(1230 794) scale(0.85)"/><use href="#pine" transform="translate(1330 791) scale(1.2)"/><use href="#pine" transform="translate(1440 792) scale(1.0)"/><use href="#pine" transform="translate(1540 788) scale(1.5)"/><use href="#pine" transform="translate(80 795) scale(0.7)"/><use href="#pine" transform="translate(1500 794) scale(0.75)"/>
+</svg></div>
+<canvas id="snow" class="snow"></canvas>
+<div class="sleigh">🦌🦌🛷</div>
+<div class="stage-beams">
     <div class="beam beam-1"></div>
     <div class="beam beam-2"></div>
     <div class="beam beam-3"></div>
   </div>
-
+ 
   <!-- Navbar -->
   <header class="relative z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3">
     <div class="flex items-center gap-3">
@@ -152,7 +184,7 @@
         ปาร์ตี้แลกของขวัญปีใหม่
       </span>
     </div>
-
+ 
     <div class="flex items-center gap-2">
       <button id="voiceToggleBtn" title="เปิด/ปิด เสียงอ่านประกาศชื่อ"
         class="px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-xs flex items-center gap-1.5 transition cursor-pointer">
@@ -169,7 +201,7 @@
   </header>
   <!-- ==================== ส่วนที่ 2: จับฉลากแลกของขวัญ ==================== -->
   <section id="part2Section" class="flex relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-8 pt-2 flex-col lg:flex-row items-center justify-center gap-8 lg:gap-12">
-
+ 
     <!-- ฝั่งซ้าย: วงล้อสุ่ม -->
     <div class="flex-1 flex flex-col items-center justify-center w-full">
       <div class="mb-4 px-4 py-2 rounded-full bg-black/55 border border-amber-300/30 backdrop-blur-md text-center shadow-lg">
@@ -177,7 +209,7 @@
           น้องมีนา กำลังจับฉลากว่าจะได้ของขวัญของใคร
         </span>
       </div>
-
+ 
       <div class="relative w-[320px] h-[320px] sm:w-[440px] sm:h-[440px] md:w-[500px] md:h-[500px] select-none">
         <!-- เข็มชี้ด้านบน -->
         <div id="pointer" class="pointer-wrap absolute -top-2 left-1/2 -translate-x-1/2 z-20 drop-shadow-[0_6px_8px_rgba(0,0,0,0.8)]">
@@ -191,9 +223,9 @@
             </defs>
           </svg>
         </div>
-
+ 
         <canvas id="wheelCanvas" class="w-full h-full drop-shadow-[0_24px_45px_rgba(0,0,0,0.7)] cursor-pointer"></canvas>
-
+ 
         <!-- ปุ่มตรงกลาง -->
         <button id="spinBtn"
           class="center-hub absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] rounded-full flex items-center justify-center z-10 cursor-pointer">
@@ -204,13 +236,13 @@
           </div>
         </button>
       </div>
-
+ 
       <!-- ปุ่มพิเศษเมื่อเหลือของขวัญชิ้นสุดท้าย -->
       <button id="finalInstantBtn" class="hidden mt-4 px-7 py-3 rounded-full gold-btn font-extrabold text-sm sm:text-base cursor-pointer">
         🎁 ประกาศผู้โชคดีคนสุดท้าย
       </button>
     </div>
-
+ 
     <!-- ฝั่งขวา: แผงลำดับการแลกของขวัญ -->
     <aside class="w-full lg:w-[410px] glass-panel rounded-2xl p-5 flex flex-col gap-4 max-h-[640px]">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
@@ -220,7 +252,7 @@
         </div>
         
       </div>
-
+ 
       <!-- ผู้ที่กำลังจับฉลากอยู่ในตาปัจจุบัน -->
       <div id="activeDrawerCard" class="p-3.5 rounded-2xl bg-gradient-to-r from-amber-400/15 to-rose-500/10 border border-amber-300/30 flex items-center gap-3">
         <img id="activeDrawerImg" src="" alt="" class="w-12 h-12 rounded-xl object-cover border border-amber-300/60 bg-black/50" />
@@ -230,7 +262,7 @@
           <div id="activeDrawerPartner" class="text-xs text-rose-300/90 truncate"></div>
         </div>
       </div>
-
+ 
       <div id="joinBox" class="flex items-center gap-3"><div id="qr" class="bg-white p-2 rounded-xl shrink-0"></div>
 <div class="text-amber-200 font-semibold">สแกนด้วย LINE<br>เพื่อลงทะเบียน</div></div>
       <!-- รายการผลที่จับได้แล้ว -->
@@ -241,7 +273,7 @@
   </section>
   <!-- Canvas Confetti -->
   <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-40"></canvas>
-
+ 
   <!-- Winner Modal -->
   <div id="winnerModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
     <div class="winner-card rounded-[24px] w-full max-w-2xl p-2.5 sm:p-3">
@@ -249,7 +281,7 @@
         <div id="modalSubtitle" class="text-amber-200 text-sm sm:text-base font-semibold tracking-wide">
           🎉 ผู้โชคดี
         </div>
-
+ 
         <div class="winner-box w-full rounded-2xl py-6 sm:py-9 px-5 flex flex-col items-center justify-center gap-3 text-center">
           <img id="winnerAvatar" src="" alt="Winner" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-amber-300 shadow-lg" />
           <div id="winnerPrimaryText" class="text-3xl sm:text-5xl md:text-6xl font-extrabold text-white tracking-wide drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
@@ -257,7 +289,7 @@
           </div>
           <div id="winnerDetailText" class="text-base sm:text-xl text-amber-200 font-medium"></div>
         </div>
-
+ 
         <div class="flex flex-wrap items-center justify-center gap-3">
           <button id="replaySpeechBtn" type="button"
             class="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs sm:text-sm font-semibold transition cursor-pointer">
@@ -286,13 +318,13 @@
     }
     let voiceEnabled = true;
     let lastSpokenSentence = '';
-    const slicePalette = ['#96141F', '#0E4D44', '#D8B86A'];
+    const slicePalette = ['#B8242E', '#1B6E49', '#D8B86A'];
     const canvas = document.getElementById('wheelCanvas');
     const ctx = canvas.getContext('2d');
     const pointer = document.getElementById('pointer');
     const spinBtn = document.getElementById('spinBtn');
     const finalInstantBtn = document.getElementById('finalInstantBtn');
-
+ 
     let wheelEntries = [];
     let currentAngle = 0;
     let isSpinning = false;
@@ -319,7 +351,7 @@
         osc.stop(audioCtx.currentTime + 0.045);
       } catch (e) {}
     }
-
+ 
     function speakThai(text) {
       lastSpokenSentence = text;
       if (!voiceEnabled || !('speechSynthesis' in window)) return;
@@ -339,11 +371,11 @@
       const clean = String(text).trim();
       if (!clean) return [''];
       if (ctxRef.measureText(clean).width <= maxWidth) return [clean];
-
+ 
       const words = clean.split(/\s+/);
       const lines = [];
       let current = '';
-
+ 
       for (const w of words) {
         const test = current ? `${current} ${w}` : w;
         if (ctxRef.measureText(test).width <= maxWidth) {
@@ -370,9 +402,9 @@
       if (current) lines.push(current);
       return lines.slice(0, 3);
     }
-
+ 
     let ferris = false;
-
+ 
     // ชิงช้าสวรรค์: กระเช้าบนสุดคือคนที่ถูกชี้
     function drawFerris(w, h, cx, cy) {
       const list = wheelEntries.length ? wheelEntries : [{ label: '-' }];
@@ -401,7 +433,7 @@
       for (let i = 0; i < n; i++) if (i !== hl) cabin(i, false);
       if (hl >= 0) cabin(hl, true);
     }
-
+ 
     function drawWheel() {
       const rect = canvas.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
@@ -409,56 +441,56 @@
       canvas.width = rect.width * dpr;
       canvas.height = rect.height * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
+ 
       const cx = rect.width / 2;
       const cy = rect.height / 2;
       const outerRadius = Math.min(cx, cy) - 6;
       const rimThickness = Math.max(14, outerRadius * 0.065);
       const wheelRadius = outerRadius - rimThickness;
       const hubClearance = wheelRadius * 0.24; // เว้นระยะห่างจากปุ่มกลางไม่ให้ตัวอักษรชน
-
+ 
       ctx.clearRect(0, 0, rect.width, rect.height);
       if (ferris) return drawFerris(rect.width, rect.height, cx, cy);
-
+ 
       const rimGrad = ctx.createLinearGradient(0, 0, rect.width, rect.height);
       rimGrad.addColorStop(0, '#FCE38A');
       rimGrad.addColorStop(0.35, '#C88D22');
       rimGrad.addColorStop(0.65, '#FFF2BE');
       rimGrad.addColorStop(1, '#8C5E14');
-
+ 
       ctx.beginPath();
       ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
       ctx.fillStyle = rimGrad;
       ctx.fill();
-
+ 
       const list = wheelEntries.length > 0 ? wheelEntries : [{ id: 'empty', label: '-' }];
       const sliceAngle = (Math.PI * 2) / list.length;
-
+ 
       for (let i = 0; i < list.length; i++) {
         const start = currentAngle + i * sliceAngle;
         const end = start + sliceAngle;
-
+ 
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, wheelRadius, start, end);
         ctx.closePath();
-
+ 
         ctx.fillStyle = slicePalette[i % slicePalette.length];
         ctx.fill();
-
+ 
         ctx.strokeStyle = 'rgba(255, 240, 190, 0.75)';
         ctx.lineWidth = 2;
         ctx.stroke();
-
+ 
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(start + sliceAngle / 2);
-
+ 
         const baseFont = Math.max(11, Math.min(20, wheelRadius * 0.095));
         const isSpotlight = isSpinning && i === spotlightIndex && squeezeFactor > 0.02;
         let finalFontSize = baseFont;
         let alphaVal = 1;
-
+ 
         if (isSpinning && list.length > 1 && squeezeFactor > 0.01) {
           if (isSpotlight) {
             finalFontSize = baseFont * (1 + squeezeFactor * 0.95);
@@ -468,30 +500,30 @@
             alphaVal = 1 - squeezeFactor * 0.28;
           }
         }
-
+ 
         ctx.globalAlpha = Math.max(0.45, alphaVal);
         ctx.font = `${isSpotlight ? '800' : '700'} ${finalFontSize.toFixed(1)}px 'Kanit', sans-serif`;
         ctx.fillStyle = isSpotlight ? '#FFF5B8' : '#FFFFFF';
         ctx.shadowColor = isSpotlight ? 'rgba(255, 210, 60, 0.85)' : 'rgba(0,0,0,0.45)';
         ctx.shadowBlur = isSpotlight ? 10 : 4;
-
+ 
         // ความกว้างสูงสุดในแนวรัศมีของช่อง
         const maxRadialWidth = Math.max(55, (wheelRadius - 22) - hubClearance);
         const lines = wrapNameLines(list[i].label, ctx, maxRadialWidth);
         const lineHeight = finalFontSize * 1.15;
         const totalBlockHeight = lines.length * lineHeight;
-
+ 
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
-
+ 
         lines.forEach((line, lineIdx) => {
           const offsetY = (lineIdx - (lines.length - 1) / 2) * lineHeight;
           ctx.fillText(line, wheelRadius - 20, offsetY);
         });
-
+ 
         ctx.restore();
       }
-
+ 
       // ช่องที่เข็มชี้ขยายใหญ่ระหว่างหมุน
       if (isSpinning && list.length > 1) {
         const i = getIndexAtPointer(currentAngle, list.length);
@@ -506,7 +538,7 @@
         ctx.fillText(list[i].label, wheelRadius - 6, 0, wheelRadius - hubClearance - 6);
         ctx.restore();
       }
-
+ 
       const bulbCount = 24;
       const bulbRadius = outerRadius - rimThickness / 2;
       for (let i = 0; i < bulbCount; i++) {
@@ -520,7 +552,7 @@
         ctx.fill();
       }
     }
-
+ 
     function getIndexAtPointer(angle, count) {
       const sliceAngle = (Math.PI * 2) / count;
       const normalized = ((-Math.PI / 2 - angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
@@ -529,11 +561,11 @@
     function spinWheel(chosenSlice, done) {
             isSpinning = true;
       lastTickIdx = -1;
-
+ 
       const triggerReverse = Math.random() < 0.25;
       const triggerSqueeze = Math.random() < 0.25;
       spotlightIndex = triggerSqueeze ? Math.floor(Math.random() * wheelEntries.length) : -1;
-
+ 
       const startAngle = currentAngle;
       const forwardSpins = (Math.PI * 2) * (6 + Math.floor(Math.random() * 3));
       const sliceAngle = (Math.PI * 2) / wheelEntries.length;
@@ -541,18 +573,18 @@
       const desiredPointerMod = (((-Math.PI / 2 - targetCenterInWheel) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const currentMod = ((startAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const diffMod = ((desiredPointerMod - currentMod) + Math.PI * 2) % (Math.PI * 2);
-
+ 
       const reverseAmount = triggerReverse ? (Math.PI * 2) * 0.22 : 0;
       const peakAngle = startAngle + forwardSpins + diffMod + reverseAmount;
       const finalAngle = peakAngle - reverseAmount;
-
+ 
       const totalDuration = 5200;
       const startTime = performance.now();
-
+ 
       function animate(now) {
         const t = Math.min((now - startTime) / totalDuration, 1);
         lightPhase += 0.25;
-
+ 
         if (triggerSqueeze) {
           if (t < 0.78) {
             spotlightIndex = Math.floor(t * 22) % wheelEntries.length;
@@ -564,7 +596,7 @@
           squeezeFactor = 0;
           spotlightIndex = -1;
         }
-
+ 
         if (triggerReverse) {
           if (t < 0.8) {
             const p = t / 0.8;
@@ -579,7 +611,7 @@
           const eased = 1 - Math.pow(1 - t, 3.6);
           currentAngle = startAngle + (finalAngle - startAngle) * eased;
         }
-
+ 
         const idxNow = getIndexAtPointer(currentAngle, wheelEntries.length);
         if (idxNow !== lastTickIdx) {
           lastTickIdx = idxNow;
@@ -587,9 +619,9 @@
           setTimeout(() => pointer.classList.remove('pointer-flick'), 55);
           playTick();
         }
-
+ 
         drawWheel();
-
+ 
         if (t < 1) {
           requestAnimationFrame(animate);
         } else {
@@ -598,11 +630,11 @@
           spotlightIndex = -1;
           isSpinning = false;
           drawWheel();
-
+ 
           done();
         }
       }
-
+ 
       requestAnimationFrame(animate);
     }
     function openWinnerModal({ subtitle, avatar, primary, detail, speech, nextLabel }) {
@@ -612,25 +644,25 @@
       document.getElementById('winnerDetailText').textContent = detail;
       document.getElementById('nextStepBtn').textContent = nextLabel;
       clearTimeout(modalTimer); modalTimer = setTimeout(closeModal, 8000);
-
+ 
       const modal = document.getElementById('winnerModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-
+ 
       speakThai(speech);
       launchConfetti();
     }
-
+ 
     document.getElementById('replaySpeechBtn').addEventListener('click', () => {
       if (lastSpokenSentence) speakThai(lastSpokenSentence);
     });
-
+ 
     function closeModal() {
       const m = document.getElementById('winnerModal');
       m.classList.add('hidden'); m.classList.remove('flex');
     }
     document.getElementById('nextStepBtn').addEventListener('click', closeModal);
-
+ 
     const confettiCanvas = document.getElementById('confettiCanvas');
     const cCtx = confettiCanvas.getContext('2d');
     let confettiList = [];
@@ -678,7 +710,7 @@
       document.getElementById('voiceStatusText').textContent = voiceEnabled ? 'อ่านชื่อ: เปิด' : 'อ่านชื่อ: ปิด';
       if (!voiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     });
-
+ 
     document.getElementById('fullscreenBtn').addEventListener('click', () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
       else document.exitFullscreen();
@@ -686,7 +718,7 @@
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
-
+ 
 const SUPABASE_URL = "https://mngcaaoudziuywvlkpzh.supabase.co";
 const SUPABASE_KEY = "sb_publishable_VycJRUVSX44Qj35YBN7jmw__QBJir0g";
 // ใส่ ID ของ OA (เช่น "@123abcde") ให้ QR พาไปเพิ่มเพื่อน
@@ -694,13 +726,13 @@ const OA_ID = "@699wcqdq" || new URLSearchParams(location.search).get('oa');
 const JOIN_URL = OA_ID ? "https://line.me/R/ti/p/" + encodeURIComponent(OA_ID) : "https://liff.line.me/2013307714-Fm70ay9J";
 const $ = (id) => document.getElementById(id);
 let modalTimer, state = null, seen = 0, latest = null, version = -1;
-
+ 
 new QRCode($('qr'), { text: JOIN_URL, width: 120, height: 120 });
-
+ 
 const person = (id) => state.people.find(p => p.id === id) || { name: '-' };
 const photo = (p) => p.photo || makeAvatarDataUrl(escapeHtml(p.name), '#96141F');
 const entries = (ids) => ids.map(id => ({ id, label: person(id).name }));
-
+ 
 function render() {
   const s = state, reg = s.phase === 'REG', cur = s.current && person(s.current);
   const given = s.gets.map(g => g.from);
@@ -718,7 +750,7 @@ function render() {
   $('matchHistoryList').innerHTML = rows.map((t, i) =>
     `<div class="p-2 rounded-xl bg-white/[0.05] border border-white/10">${i + 1}. ${t}</div>`).join('');
 }
-
+ 
 function next() {
   if (isSpinning || !latest) return;
   state = latest;
@@ -742,7 +774,7 @@ function next() {
     next();
   });
 }
-
+ 
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 function receive(row) {
   if (!row || row.version <= (latest ? latest.version : version)) return;
@@ -756,7 +788,21 @@ load();
 setInterval(load, 5000);
 window.addEventListener('resize', () => state && drawWheel());
 $('startScreen').onclick = () => { $('startScreen').remove(); playTick(); speakThai('พร้อมแล้ว'); };
-
+ 
+ 
+const sc = $('snow'), sx = sc.getContext('2d');
+const flakes = Array.from({ length: 130 }, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 2.6, v: .0004 + Math.random() * .0012, d: Math.random() * 6 }));
+function snowing(t) {
+  sc.width = innerWidth; sc.height = innerHeight;
+  sx.fillStyle = 'rgba(255,255,255,.85)';
+  for (const f of flakes) {
+    f.y += f.v * 16; if (f.y > 1) f.y = 0;
+    sx.beginPath(); sx.arc((f.x + Math.sin(t / 1800 + f.d) * .012) * sc.width, f.y * sc.height, f.r, 0, 6.3); sx.fill();
+  }
+  requestAnimationFrame(snowing);
+}
+requestAnimationFrame(snowing);
 </script>
 </body>
 </html>
+ 
