@@ -137,6 +137,7 @@
     .snow { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
     .sleigh { position: fixed; top: 9vh; left: -20vw; z-index: 6; font-size: 34px; opacity: .9;
       animation: fly 38s linear infinite; pointer-events: none; }
+    .sleigh .deer { display: inline-block; transform: scaleX(-1); }
     @keyframes fly { 0% { transform: translate(0, 0); } 50% { transform: translate(70vw, -3vh); } 100% { transform: translate(125vw, 2vh); } }
     .glass-panel { background: rgba(8, 36, 44, 0.8) !important; border: 1px solid rgba(255, 255, 255, 0.16) !important;
       border-radius: 26px !important; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45) !important; }
@@ -162,7 +163,7 @@
 <use href="#pine" transform="translate(30 788) scale(1.5)"/><use href="#pine" transform="translate(150 792) scale(1.1)"/><use href="#pine" transform="translate(270 790) scale(1.3)"/><use href="#pine" transform="translate(380 794) scale(0.8)"/><use href="#pine" transform="translate(1230 794) scale(0.85)"/><use href="#pine" transform="translate(1330 791) scale(1.2)"/><use href="#pine" transform="translate(1440 792) scale(1.0)"/><use href="#pine" transform="translate(1540 788) scale(1.5)"/><use href="#pine" transform="translate(80 795) scale(0.7)"/><use href="#pine" transform="translate(1500 794) scale(0.75)"/>
 </svg></div>
 <canvas id="snow" class="snow"></canvas>
-<div class="sleigh">🦌🦌🛷</div>
+<div class="sleigh">🛷<span class="deer">🦌</span><span class="deer">🦌</span></div>
 <div class="stage-beams">
     <div class="beam beam-1"></div>
     <div class="beam beam-2"></div>
