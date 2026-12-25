@@ -143,6 +143,9 @@
       border-radius: 26px !important; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45) !important; }
     header { text-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
     .winner-card { background: linear-gradient(160deg, #0f4a48 0%, #0a2f33 100%) !important; border-color: #f5c542 !important; }
+    .editable { cursor: text; outline: none; }
+    .editable:hover { background: rgba(255,255,255,.1); border-radius: 8px; }
+    .editable:focus { background: rgba(255,255,255,.18); border-radius: 8px; box-shadow: 0 0 0 2px #f5c542; }
   </style>
 </head>
 <body class="flex flex-col">
@@ -179,9 +182,9 @@
             <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 2a8 8 0 0 1 7.45 5.1L12 12Zm0 8-7.45 2.9A8 8 0 0 1 12 4Zm0 0 5.66 5.66A8 8 0 0 1 4.55 14.9Z"/>
           </svg>
         </span>
-        <span class="font-bold text-sm sm:text-base tracking-wide">วงล้อหรรษา</span>
+        <span id="siteTitle" class="font-bold text-sm sm:text-base tracking-wide">วงล้อหรรษา</span>
       </div>
-      <span id="headerEventBadge" class="hidden sm:inline-flex items-center px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs sm:text-sm font-medium">
+      <span id="headerEventBadge" class="inline-flex items-center px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs sm:text-sm font-medium">
         ปาร์ตี้แลกของขวัญปีใหม่
       </span>
     </div>
@@ -803,6 +806,21 @@ function snowing(t) {
   requestAnimationFrame(snowing);
 }
 requestAnimationFrame(snowing);
+ 
+// คลิกที่ชื่องานเพื่อแก้ไข (จำค่าไว้ในเครื่องนี้)
+for (const el of [$('headerEventBadge'), $('siteTitle')]) {
+  const key = 'title:' + el.id;
+  try { el.textContent = localStorage.getItem(key) || el.textContent.trim(); } catch (e) {}
+  el.classList.add('editable');
+  el.contentEditable = 'true';
+  el.title = 'คลิกเพื่อแก้ไขข้อความ';
+  el.spellcheck = false;
+  el.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } };
+  el.onblur = () => {
+    el.textContent = el.textContent.trim() || 'วงล้อหรรษา';
+    try { localStorage.setItem(key, el.textContent); } catch (e) {}
+  };
+}
 </script>
 </body>
 </html>
